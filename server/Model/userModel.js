@@ -20,17 +20,18 @@ const userSchema = new Schema({
   },
   role: {
     type: String,
-    required: [true, "Enter Your role"],
     enum: {
-      values: ["User", "Admin"],
+      values: ["User", "user", "Admin", "admin"],
       message: "{VALUE} is not supported",
     },
      default: "user"
   },
   photo: { type: String},
-
-  createdAt: { type: Date, default: new Date() },
-});
+},
+  {
+    timestamps: true,
+  }
+);
 
 
 // Saving password before saving user cred

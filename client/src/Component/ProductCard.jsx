@@ -1,71 +1,120 @@
-
-import React from 'react'
-import { Link } from 'react-router';
-import { ShoppingCart } from 'lucide-react';
+import React from "react";
 import {
-  Heading,
-  Text,
   Box,
-  Button,
-  Input,
-  FormControl,
-  FormLabel,
-  FormErrorMessage,
-  FormHelperText,
-  Spacer,
   Flex,
-  Container
+  Text,
+  Image,
+  Button,
+  Heading,
+  Card
 } from "@chakra-ui/react";
-
+import {useSelector,useDispatch} from "react-redux";
+import { Link } from 'react-router';
+import {Action_Type} from "../Redux/Cart_Reducer/action.jsx";
+import { toaster } from "../components/ui/toaster.jsx";
 function ProductCard({product}) {
-  console.log(product);
+ 
+  const dispatch = useDispatch();
+  
+  const { items } = useSelector((state) => state.cart);
+
+  
+  const handleCart = (product) => {
+    const existingItem = items.find((item) => item._id === product._id);
+
+    if (existingItem) {
+      // ✅ If item exists → update quantity (increase by 1)
+      const updatedQuantity = existingItem.quantity + 1;
+
+      dispatch({
+        type: Action_Type.UPDATE_CART_ITEM,
+        payload: {
+          id: product._id,
+          updates: { quantity: updatedQuantity },
+        },
+      });
+
+      toaster.success({
+        title: "Cart updated!",
+        description: `You have this item in your bag and we have increase the quantity of "${product.name}" to ${updatedQuantity}.`,
+        status: "success",
+        duration: 2000,
+        isClosable: true,
+      });
+    } else {
+      // ✅ If item doesn’t exist → add new item with quantity = 1
+      dispatch({
+        type: Action_Type.ADD_TO_CART,
+        payload: { ...product, quantity: 1 },
+      });
+
+      toaster.success({
+        title: "Item added successfully!",
+        description: `${product.name} added to your cart.`,
+        status: "success",
+        duration: 2000,
+        isClosable: true,
+      });
+    }
+  };
+  
   return (
-     <Link to={`/products/${product._id}`} className="group">
-      <div className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-xl transition-shadow duration-300">
-        <div className="relative h-64 overflow-hidden bg-gray-200">
-          <img
-            src={product.image}
-            alt={product.name}
-            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-          />
-          {product.stock_quantity === 0 && (
-            <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
-              <span className="text-white font-bold text-lg">Out of Stock</span>
-            </div>
-          )}
-        </div>
-        <div className="p-4">
-          <h3 className="text-lg font-semibold text-gray-900 mb-2 line-clamp-2">
+    <Box>
+      <Card.Root
+        borderRadius="xl"
+        boxShadow="md"
+        _hover={{
+          transform: "scale(1.04)",
+          boxShadow: "xl",
+          transition: "all 0.3s ease",
+        }}
+        cursor="pointer"
+        overflow="hidden"
+        bg="white"
+      >
+        <Link to={`/product/${product._id}`}>
+        <Image
+          src={product.image}
+          alt={name}
+          objectFit="contain"
+          w="full"
+          h="250px"
+          transition="0.3s"
+        />
+        </Link>
+        <Card.Body>
+          <Heading size="sm" lineClamp="2">
             {product.name}
-          </h3>
-          <p className="text-sm text-gray-600 mb-3 line-clamp-2">
+          </Heading>
+          <Text fontSize="sm" colorPalette="gray" lineClamp="2" mt={1}>
             {product.description}
-          </p>
-          <div className="flex items-center justify-between mt-5">
-            <span className="text-2xl font-bold text-primary-600">
-              ${product.price}
-            </span>
-            <Button
-              // onClick={handleAddToCart}
-              disabled={product.stock_quantity === 0}
-              colorScheme='blue'
-              className="flex items-center space-x-2 disabled:opacity-50"
-            >
-              <ShoppingCart />
-              <span>Add</span>
-            </Button>
-          </div>
-          {product.category && (
-            <div className="mt-3">
-              <span className="inline-block bg-gray-100 text-gray-700 text-xs px-3 py-1 rounded-full">
-                {product.category}
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
-    </Link>
-  )
+          </Text>
+
+          <Flex justify="space-between" align="center" mt={3}>
+            <Text fontWeight="bold" colorPalette="teal">
+              ₹{Math.floor(product.price)}
+            </Text>
+            <Text fontSize="sm" colorPalette={product.stock > 0 ? "green.500" : "red.500"}>
+              {product.stock > 0 ? "In Stock" : "Out of Stock"}
+            </Text>
+          </Flex>
+
+          <Button onClick={()=>handleCart(product)} mt={4} colorPalette="teal" w="full" size="sm">
+            Add to Cart
+          </Button>
+          <Text
+            fontSize="xs"
+            colorPalette="gray.500"
+            textAlign="right"
+            mt={2}
+            fontStyle="italic"
+          >
+            {product.category}
+          </Text>
+        </Card.Body>
+      </Card.Root>
+    </Box>
+  );
 }
 
-export default ProductCard
+export default ProductCard;

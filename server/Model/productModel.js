@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
-const {Schema} = mongoose;
 
+const {Schema} = mongoose;
 
 const productSchema = new Schema({
   name: {
@@ -31,11 +31,11 @@ const productSchema = new Schema({
       default: 0,
     },
   image: String,
-  createdAt: {
-          type: Date,
-          default: Date.now,
-        }
-})
+},
+  {
+    timestamps: true,
+  }
+)
 
 const Product = mongoose.model("Product", productSchema)
 

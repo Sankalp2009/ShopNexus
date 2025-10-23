@@ -1,37 +1,57 @@
 const InitialState = {
-  token:null,
+  access_token: null,
+  user: null,
+  IsAuth: false,
   IsLoading: false,
-  IsAuth:false
-}
+};
 
 export const reducer = (currentState = InitialState, action) => {
-  const {type, payload} = action
-  switch(type){
+  const { type,  payload } = action;
+  switch (type) {
+    case "SIGNUP_REQUEST":
+      return {
+        ...currentState,
+        IsLoading: true,
+      };
+    case "SIGNUP_SUCCESS":
+      return {
+        ...currentState,
+        access_token: payload.token,
+        user: payload.User,
+        IsAuth: true,
+        IsLoading: false,
+      };
+    case "SIGNUP_FAILURE":
+      return {
+        ...currentState,
+        IsAuth:false,
+        IsLoading:false,
+      };
     case "LOGIN_REQUEST":
       return {
         ...currentState,
-        IsLoading:true,
-        IsAuth:false
-      }
+        IsLoading: true,
+      };
     case "LOGIN_SUCCESS":
       return {
-        ...currentState,
-        token:payload,
-        IsLoading:false,
-        IsAuth:true
-      }
+         ...currentState,
+        access_token: payload.token,
+        user: payload.User,
+        IsAuth: true,
+        IsLoading: false,
+      };
     case "LOGIN_FAILURE":
       return {
         ...currentState,
+        IsAuth:false,
         IsLoading:false,
-        IsAuth:false
-      }
+      };
     case "LOGOUT":
-      localStorage.removeItem("authState")
-      return {...InitialState}
+      localStorage.removeItem("reduxState");
+      return {
+        ...InitialState,
+      };
     default:
-      return currentState
+      return currentState;
   }
-}
-
-export default reducer;
+};

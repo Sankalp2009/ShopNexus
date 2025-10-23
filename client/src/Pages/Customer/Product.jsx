@@ -1,312 +1,562 @@
-/* eslint-disable react-hooks/exhaustive-deps */
-import React, {useCallback} from "react";
-import { useDispatch, useSelector } from "react-redux";
-import { ACTION_TYPE } from "../../Redux/Product_Reducer/action.jsx";
-import ProductCard from '../../Component/ProductCard.jsx'
+import React, { useEffect, useCallback, useState } from "react";
+import { useSearchParams } from "react-router";
 import {
+  Spinner,
   Heading,
   Text,
   Box,
-  Button,
-  Input,
-  FormControl,
-  FormLabel,
-  FormErrorMessage,
-  FormHelperText,
-  Spacer,
   Flex,
-  Container
+  Grid,
+  Center,
+  Badge,
+  Button,
+  NativeSelect,
+  IconButton,
+  Drawer,
 } from "@chakra-ui/react";
+import { Toaster, toaster } from "../../components/ui/toaster.jsx";
+import { X, Filter, Grid3x3, List, SlidersHorizontal } from "lucide-react";
+import axios from "axios";
+import { Action_Type } from "../../Redux/Product_Reducer/action.jsx";
+import { useSelector, useDispatch } from "react-redux";
+import ProductCard from "../../Component/ProductCard.jsx";
+import FilterSidebar from "../../Component/FilterSidebar.jsx";
+
+const API_BASE_URL = "http://127.0.0.1:8080/api/v1/Products";
+
+const getCurrentPage = (value) => {
+  const pageNum = Number(value);
+  if (!pageNum || pageNum <= 0 || isNaN(pageNum)) return 1;
+  return pageNum;
+};
+
+const buildQueryString = (page, filters, sortValue) => {
+  const params = new URLSearchParams();
+  params.append("page", page);
+  params.append("limit", 10);
+
+  if (filters && filters.length > 0) {
+    filters.forEach((category) => {
+      params.append("category", category);
+    });
+  }
+
+  if (sortValue) {
+    params.append("sort", sortValue);
+  }
+
+  return params.toString();
+};
+
 function Product() {
   const dispatch = useDispatch();
-  const { data, IsLoading } = useSelector((state) => ({
-    data: state.Product?.data,
-    IsLoading: state.Product?.IsLoading,
-  }));
+  const { item, IsLoading } = useSelector((state) => state.product);
+  const [searchParams, setSearchParams] = useSearchParams();
 
+  // State management
+  const [allCategories, setAllCategories] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
 
-  const [filters, setFilters] = React.useState([]);
-  
-  
+  const [filters, setFilters] = useState(() => {
+    const categoryParams = [];
+    for (const [key, value] of searchParams.entries()) {
+      if (key === "category") {
+        categoryParams.push(value);
+      }
+    }
+    return categoryParams;
+  });
 
+  const [page, setPage] = useState(() =>
+    getCurrentPage(searchParams.get("page"))
+  );
+
+  const [sortValue, setSortValue] = useState(
+    () => searchParams.get("sort") || ""
+  );
+
+  const [priceRange, setPriceRange] = useState(() => {
+    const minPrice = parseInt(searchParams.get("minPrice")) || 0;
+    const maxPrice = parseInt(searchParams.get("maxPrice")) || 10000;
+    return [minPrice, maxPrice];
+  });
+
+  const [viewMode, setViewMode] = useState("grid");
+
+  // Fetch categories
+  useEffect(() => {
+    const fetchAllCategories = async () => {
+      try {
+        setCategoriesLoading(true);
+        const response = await axios.get(`${API_BASE_URL}?limit=100`);
+
+        if (response.data?.data) {
+          const uniqueCategories = Array.from(
+            new Set(
+              response.data.data
+                .map((product) => product.category)
+                .filter(Boolean)
+            )
+          ).sort();
+          setAllCategories(uniqueCategories);
+        }
+      } catch (error) {
+        console.error("Error fetching categories:", error);
+        setAllCategories([]);
+      } finally {
+        setCategoriesLoading(false);
+      }
+    };
+
+    fetchAllCategories();
+  }, []);
+
+  // Update URL
+  useEffect(() => {
+    const newParams = new URLSearchParams();
+    newParams.set("page", page);
+
+    if (filters.length > 0) {
+      filters.forEach((filter) => {
+        newParams.append("category", filter);
+      });
+    }
+
+    if (sortValue) {
+      newParams.set("sort", sortValue);
+    }
+
+    setSearchParams(newParams, { replace: true });
+  }, [page, filters, sortValue, setSearchParams]);
+
+  // Fetch products
   const LoadData = useCallback(async () => {
     try {
-      dispatch({ type: ACTION_TYPE.GET_REQUEST });
-      const res = await fetch("http://127.0.0.1:8080/api/v1/Products");
-      const resData = await res.json();
-      console.log(resData?.data)
-      dispatch({ type: ACTION_TYPE.GET_SUCCESS, payload: resData?.data });
-    } catch (error) {
-      console.error(error);
-      dispatch({ type: ACTION_TYPE.GET_FAILURE, payload: error });
-    }
-  },[]) 
+      dispatch({ type: Action_Type.GET_REQUEST });
+      const queryString = buildQueryString(page, filters, sortValue);
+      const url = `${API_BASE_URL}?${queryString}`;
+      const response = await axios.get(url);
 
-  React.useEffect(() => {
+      dispatch({
+        type: Action_Type.GET_SUCCESS,
+        payload: response.data,
+    });
+
+    } catch (error) {
+      console.error("❌ API Error:", error);
+      dispatch({ type: Action_Type.GET_FAILURE });
+
+      toaster.error({
+        title: "Error loading products",
+        description:
+          error.response?.data?.message || "Failed to fetch products",
+      });
+    }
+  }, [dispatch, filters, page, sortValue]);
+
+  useEffect(() => {
     LoadData();
   }, [LoadData]);
 
-  if (IsLoading) return <h1>Loading...</h1>;
-
-  // filter data based on selected checkboxes
-  const filteredData =
-    filters.length > 0
-      ? data.filter((item) => filters.includes(item.category))
-      : data;
-
-  const handleFilterChange = (dept) => {
-    setFilters((prev) =>
-      prev.includes(dept)
-        ? prev.filter((d) => d !== dept)
-        : [...prev, dept]
-    );
+  const handleFilterChange = (category) => {
+    setFilters((prev) => {
+      if (prev.includes(category)) {
+        return prev.filter((c) => c !== category);
+      } else {
+        return [...prev, category];
+      }
+    });
+    setPage(1);
   };
-  
-  console.log(filteredData);
-{/* <div className="mb-8">
-          <Heading className="text-4xl font-bold text-gray-900 mb-2">All Products</Heading>
-          <Text className="text-gray-600">Browse our complete collection of quality products</Text>
-        </div> */}
-  return (
-    <Box  m="auto" p={5} textAlign="center">
-      <Container >
-        <div className="mb-8">
-          <Heading className="text-4xl font-bold text-gray-900 mb-2">All Products</Heading>
-          <Text className="text-gray-600">Browse our complete collection of quality products</Text>
-        </div>
-      </Container>
-      <div className="mb-4 text-gray-600">
-              Showing {filteredData.length} {filteredData.length === 1 ? 'product' : 'products'}
-            </div>
-      <Flex justify="center" alignItems="flex-start" gap="20px">
-           {/* Sidebar Filters */}
-      <aside
-        style={{
-          border: "1px solid #ccc",
-          padding: "20px",
-          borderRadius: "8px",
-          minWidth: "220px",
-          height: "fit-content",
-        }}
-      >
-        <h3 style={{ marginBottom: "15px" }}>Category</h3>
-        {Array.from(new Set(data?.map((item) => item.category)))?.map(
-          (dept) => (
-            <div
-              key={dept.category}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                marginBottom: "10px",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={filters.includes(dept)}
-                onChange={() => handleFilterChange(dept)}
-              />
-              <label htmlFor={dept.toLowerCase()}>{dept}</label>
-            </div>
-          )
-        )}
-      </aside>
 
-      
-      {/* Product Grid */}
-      <section
-        className="Grid_card"
-        style={{
-          flex: 1,
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
-          gap: "20px",
-        }}
-      >
-        {filteredData && filteredData?.map((el) => (
-          <div key={el._id}>
-            <ProductCard product={el} />
-          </div>
-        ))}
-      </section>
+  const clearFilters = () => {
+    setFilters([]);
+    setPage(1);
+  };
+
+  const handleSortChange = (value) => {
+    setSortValue(value);
+    setPage(1);
+  };
+
+  const clearAll = () => {
+    setFilters([]);
+    setSortValue("");
+    setPriceRange([0, 10000]);
+    setPage(1);
+
+    toaster.info({
+      title: "All filters cleared",
+    });
+  };
+
+  const handlePrevPage = () => {
+    if (page > 1) {
+      setPage((prev) => prev - 1);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const handleNextPage = () => {
+    const hasNext = item?.pagination?.hasNext;
+    if (hasNext) {
+      setPage((prev) => prev + 1);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  if (IsLoading) {
+    return (
+      <Center minH="100vh">
+        <Spinner size="xl" color="teal.500" />
+        <Text ml={3} color="teal.600">
+          Loading products...
+        </Text>
+      </Center>
+    );
+  }
+
+  const pagination = item?.pagination || {};
+  const products = item?.data || [];
+
+  return (
+    <Box w={{ base: "95%", md: "90%" }} m="auto" py={{ base: 4, md: 6 }}>
+      <Toaster />
+
+      <Flex gap={{ base: 0, lg: 6 }} direction={{ base: "column", lg: "row" }}>
+        {/* DESKTOP SIDEBAR */}
+        <Box display={{ base: "none", lg: "block" }}>
+          <Box
+            as="aside"
+            border="1px solid"
+            borderColor="gray.300"
+            p={5}
+            borderRadius="md"
+            minW="280px"
+            maxW="280px"
+            h="fit-content"
+            position="sticky"
+            top="100px"
+            bg="white"
+            boxShadow="sm"
+          >
+            <FilterSidebar
+              allCategories={allCategories}
+              categoriesLoading={categoriesLoading}
+              filters={filters}
+              handleFilterChange={handleFilterChange}
+              clearFilters={clearFilters}
+              sortValue={sortValue}
+              priceRange={priceRange}
+              clearAll={clearAll}
+            />
+          </Box>
+        </Box>
+
+        {/* MOBILE FILTER DRAWER */}
+        <Drawer.Root
+          open={isMobileFilterOpen}
+          onOpenChange={(e) => setIsMobileFilterOpen(e.open)}
+          placement="left"
+        >
+          <Drawer.Backdrop />
+          <Drawer.Positioner>
+            <Drawer.Content>
+              <Drawer.Header>
+                <Drawer.Title>Filters</Drawer.Title>
+              </Drawer.Header>
+              <Drawer.Body p={4}>
+                <FilterSidebar
+                  allCategories={allCategories}
+                  categoriesLoading={categoriesLoading}
+                  filters={filters}
+                  handleFilterChange={handleFilterChange}
+                  clearFilters={clearFilters}
+                  sortValue={sortValue}
+                  priceRange={priceRange}
+                  clearAll={clearAll}
+                  onClose={() => setIsMobileFilterOpen(false)}
+                />
+              </Drawer.Body>
+            </Drawer.Content>
+          </Drawer.Positioner>
+        </Drawer.Root>
+
+        {/* MAIN CONTENT */}
+        <Box flex={1} w="100%">
+          <Flex direction="column" gap={{ base: 4, md: 6 }}>
+            {/* MOBILE FILTER BUTTON */}
+            <Box display={{ base: "block", lg: "none" }}>
+              <Button
+                w="100%"
+                size={{ base: "md", sm: "lg" }}
+                colorPalette="purple"
+                variant="outline"
+                onClick={() => setIsMobileFilterOpen(true)}
+                leftIcon={<Filter size={18} />}
+              >
+                Filters {filters.length > 0 && `(${filters.length})`}
+              </Button>
+            </Box>
+
+            {/* TOP BAR */}
+            <Flex
+              direction={{ base: "column", md: "row" }}
+              justify="space-between"
+              align={{ base: "stretch", md: "center" }}
+              gap={3}
+              bg="gray.50"
+              p={{ base: 3, md: 4 }}
+              borderRadius="md"
+            >
+              {/* Active filters */}
+              <Flex
+                align="center"
+                gap={2}
+                flexWrap="wrap"
+                flex={1}
+                display={{
+                  base: filters.length > 0 ? "flex" : "none",
+                  md: "flex",
+                }}
+              >
+                {filters.length > 0 && (
+                  <>
+                    <Text
+                      fontSize={{ base: "xs", md: "sm" }}
+                      fontWeight="bold"
+                      color="gray.700"
+                      display={{ base: "none", sm: "block" }}
+                    >
+                      Categories:
+                    </Text>
+                    {filters.map((filter) => (
+                      <Badge
+                        key={filter}
+                        colorPalette="blue"
+                        px={{ base: 2, md: 3 }}
+                        py={1}
+                        borderRadius="full"
+                        fontSize="xs"
+                        cursor="pointer"
+                        onClick={() => handleFilterChange(filter)}
+                      >
+                        {filter}{" "}
+                        <Box as="span" fontWeight="bold" ml={1}>
+                          ✕
+                        </Box>
+                      </Badge>
+                    ))}
+                  </>
+                )}
+              </Flex>
+
+              {/* Sort & View */}
+              <Flex
+                direction={{ base: "column", sm: "row" }}
+                align={{ base: "stretch", sm: "center" }}
+                gap={3}
+                w={{ base: "100%", sm: "auto" }}
+              >
+                <Flex align="center" gap={2} w={{ base: "100%", sm: "auto" }}>
+                  <Text
+                    fontSize="sm"
+                    fontWeight="bold"
+                    color="gray.700"
+                    whiteSpace="nowrap"
+                    display={{ base: "none", sm: "block" }}
+                  >
+                    Sort:
+                  </Text>
+                  <NativeSelect.Root size={{ base: "sm", md: "sm" }} w="100%">
+                    <NativeSelect.Field
+                      value={sortValue}
+                      onChange={(e) => handleSortChange(e.target.value)}
+                    >
+                      <option value="">Default</option>
+                      <option value="name">Name (A-Z)</option>
+                      <option value="-name">Name (Z-A)</option>
+                      <option value="price">Price (Low to High)</option>
+                      <option value="-price">Price (High to Low)</option>
+                    </NativeSelect.Field>
+                    <NativeSelect.Indicator />
+                  </NativeSelect.Root>
+                </Flex>
+
+                {/* View Mode */}
+                <Flex
+                  gap={1}
+                  border="1px solid"
+                  borderColor="gray.300"
+                  borderRadius="md"
+                  bg="white"
+                  w={{ base: "100%", sm: "auto" }}
+                  justify={{ base: "center", sm: "flex-start" }}
+                >
+                  <IconButton
+                    size={{ base: "sm", md: "sm" }}
+                    variant={viewMode === "grid" ? "solid" : "ghost"}
+                    colorPalette={viewMode === "grid" ? "teal" : "gray"}
+                    onClick={() => setViewMode("grid")}
+                    aria-label="Grid view"
+                    flex={{ base: 1, sm: "auto" }}
+                  >
+                    <Grid3x3 size={18} />
+                  </IconButton>
+                  <IconButton
+                    size={{ base: "sm", md: "sm" }}
+                    variant={viewMode === "list" ? "solid" : "ghost"}
+                    colorPalette={viewMode === "list" ? "teal" : "gray"}
+                    onClick={() => setViewMode("list")}
+                    aria-label="List view"
+                    flex={{ base: 1, sm: "auto" }}
+                  >
+                    <List size={18} />
+                  </IconButton>
+                </Flex>
+              </Flex>
+            </Flex>
+
+            {/* Products count */}
+            {pagination.totalProducts !== undefined && (
+              <Text
+                fontSize={{ base: "xs", md: "sm" }}
+                color="gray.600"
+                fontWeight="medium"
+              >
+                {pagination.totalProducts === 0 ? (
+                  "No products found"
+                ) : (
+                  <>
+                    Showing {(page - 1) * 10 + 1}-
+                    {Math.min(page * 10, pagination.totalProducts)} of{" "}
+                    {pagination.totalProducts} products
+                  </>
+                )}
+              </Text>
+            )}
+
+            {/* Products Grid/List */}
+            {products.length > 0 ? (
+              viewMode === "grid" ? (
+                <Grid
+                  templateColumns={{
+                    base: "repeat(1, 1fr)",
+                    sm: "repeat(2, 1fr)",
+                    md: "repeat(2, 1fr)",
+                    lg: "repeat(3, 1fr)",
+                    xl: "repeat(4, 1fr)",
+                  }}
+                  gap={{ base: 3, md: 4, lg: 6 }}
+                >
+                  {products.map((product) => (
+                    <Box key={product._id || product.id}>
+                      <ProductCard product={product} {...product} />
+                    </Box>
+                  ))}
+                </Grid>
+              ) : (
+                <Flex direction="column" gap={{ base: 3, md: 4 }}>
+                  {products.map((product) => (
+                    <Box key={product._id || product.id}>
+                      <ProductCard
+                        product={product}
+                        {...product}
+                        isListView={true}
+                      />
+                    </Box>
+                  ))}
+                </Flex>
+              )
+            ) : (
+              <Center minH="400px" flexDirection="column" gap={4} px={4}>
+                <Text fontSize={{ base: "2xl", md: "3xl" }}>😕</Text>
+                <Text
+                  fontSize={{ base: "lg", md: "xl" }}
+                  color="gray.500"
+                  fontWeight="medium"
+                  textAlign="center"
+                >
+                  No products found
+                </Text>
+                {(filters.length > 0 ||
+                  priceRange[0] > 0 ||
+                  priceRange[1] < 10000) && (
+                  <>
+                    <Text fontSize="sm" color="gray.500" textAlign="center">
+                      Try adjusting your filters or search terms
+                    </Text>
+                    <Button
+                      colorPalette="blue"
+                      onClick={clearAll}
+                      size={{ base: "sm", md: "md" }}
+                    >
+                      Clear All Filters
+                    </Button>
+                  </>
+                )}
+              </Center>
+            )}
+
+            {/* PAGINATION */}
+            {products.length > 0 && (
+              <Flex
+                direction={{ base: "column", sm: "row" }}
+                justify="center"
+                align="center"
+                gap={{ base: 3, md: 4 }}
+                mt={6}
+              >
+                <Button
+                  variant="outline"
+                  size={{ base: "sm", md: "md" }}
+                  disabled={!pagination.hasPrev || page === 1}
+                  onClick={handlePrevPage}
+                  w={{ base: "100%", sm: "auto" }}
+                  _hover={{
+                    bgGradient: "to-r",
+                    gradientFrom: "red.500",
+                    gradientTo: "yellow.500",
+                    color: "white",
+                  }}
+                >
+                  ← Previous
+                </Button>
+
+                <Flex align="center" gap={2} px={4}>
+                  <Text fontSize={{ base: "sm", md: "md" }} fontWeight="bold">
+                    Page {pagination.currentPage || page}
+                  </Text>
+                  {pagination.totalPages && (
+                    <Text fontSize={{ base: "sm", md: "md" }} color="gray.500">
+                      of {pagination.totalPages}
+                    </Text>
+                  )}
+                </Flex>
+
+                <Button
+                  variant="outline"
+                  size={{ base: "sm", md: "md" }}
+                  disabled={!pagination.hasNext}
+                  onClick={handleNextPage}
+                  w={{ base: "100%", sm: "auto" }}
+                  _hover={{
+                    bgGradient: "to-r",
+                    gradientFrom: "red.500",
+                    gradientTo: "yellow.500",
+                    color: "white",
+                  }}
+                >
+                  Next →
+                </Button>
+              </Flex>
+            )}
+          </Flex>
+        </Box>
       </Flex>
-     
     </Box>
   );
 }
 
 export default Product;
-
-// Handling filter with URL
-// import React from "react";
-// import { useDispatch, useSelector } from "react-redux";
-// import { useSearchParams } from "react-router-dom";
-// import { ACTION_TYPE } from "../Redux/Product_Reducer/action.jsx";
-// import { ACTION_TYPE as cart_Type } from "../Redux/Cart_Reducer/action.jsx";
-// import Product from "./Product.jsx";
-
-// function Dashboard() {
-//   const dispatch = useDispatch();
-//   const [searchParams, setSearchParams] = useSearchParams();
-
-//   const { data, IsLoading } = useSelector((state) => ({
-//     data: state.Product?.data,
-//     IsLoading: state.Product?.IsLoading,
-//   }));
-
-//   // keep filters in state
-//   const [filters, setFilters] = React.useState([]);
-
-//   // Load products from API
-//   const LoadData = async () => {
-//     try {
-//       dispatch({ type: ACTION_TYPE.GET_REQUEST });
-//       let URL = "http://localhost:8080/Employee";
-//       let Response = await fetch(URL);
-//       let Res_data = await Response.json();
-//       dispatch({ type: ACTION_TYPE.GET_SUCCESS, payload: Res_data });
-//     } catch (error) {
-//       console.log(error);
-//       dispatch({ type: ACTION_TYPE.GET_FAILURE, payload: error });
-//     }
-//   };
-
-//   React.useEffect(() => {
-//     LoadData();
-//     // eslint-disable-next-line react-hooks/exhaustive-deps
-//   }, []);
-
-//   // On mount OR URL change → sync filters from URL
-//   React.useEffect(() => {
-//     const deptFromURL = searchParams.get("category");
-//     if (deptFromURL) {
-//       setFilters(deptFromURL.split(",")); // ["Engineering","Finance"]
-//     } else {
-//       setFilters([]);
-//     }
-//   }, [searchParams]);
-
-//   // handle checkbox toggle
-//   const handleFilterChange = (dept) => {
-//     let updated;
-//     if (filters.includes(dept)) {
-//       updated = filters.filter((f) => f !== dept);
-//     } else {
-//       updated = [...filters, dept];
-//     }
-//     setFilters(updated);
-
-//     // Update URL query param
-//     if (updated.length > 0) {
-//       setSearchParams({ department: updated.join(",") });
-//     } else {
-//       setSearchParams({}); // clear filters from URL
-//     }
-//   };
-
-//   // filter data based on selected departments
-//   const filteredData =
-//     filters.length > 0
-//       ? data.filter((item) => filters.includes(item.department))
-//       : data;
-
-//   if (IsLoading) return <h1>...Loading</h1>;
-
-//   return (
-//     <React.Fragment>
-//       <div
-//         style={{
-//           width: "100%",
-//           margin: "auto",
-//           minHeight: "100vh",
-//           display: "flex",
-//           gap: "20px",
-//           padding: "20px",
-//         }}
-//       >
-        
-//         {/* Sidebar Filters */}
-//         <div
-//           style={{
-//             border: "1px solid #ccc",
-//             padding: "20px",
-//             borderRadius: "8px",
-//             minWidth: "220px",
-//           }}
-//         >
-//           <h3 style={{ marginBottom: "15px" }}>Department</h3>
-
-//           {["engineering", "operations", "finance", "marketing", "hr"].map(
-//             (dept) => (
-//               <div
-//                 key={dept}
-//                 style={{
-//                   display: "flex",
-//                   alignItems: "center",
-//                   gap: "8px",
-//                   marginBottom: "10px",
-//                 }}
-//               >
-//                 <input
-//                   type="checkbox"
-//                   id={dept.toLowerCase()}
-//                   checked={filters.includes(dept)}
-//                   onChange={() => handleFilterChange(dept)}
-//                 />
-//                 <label htmlFor={dept.toLowerCase()}>{dept}</label>
-//               </div>
-//             )
-//           )}
-//         </div>
-
-
-
-//         {/* Product Grid */}
-//         <div
-//           className="Grid_card"
-//           style={{
-//             flex: 1,
-//             display: "grid",
-//             gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
-//             gap: "20px",
-//           }}
-//         >
-//           {filteredData &&
-//             filteredData.map((el) => (
-//               <div
-//                 key={el.id}
-//                 className="card_buddy"
-//                 style={{
-//                   border: "1px solid #ddd",
-//                   borderRadius: "8px",
-//                   padding: "15px",
-//                   textAlign: "center",
-//                 }}
-//               >
-//                 <Product {...el} />
-//                 <button
-//                   type="button"
-//                   style={{
-//                     marginTop: "10px",
-//                     padding: "8px 16px",
-//                     border: "none",
-//                     borderRadius: "6px",
-//                     backgroundColor: "#007bff",
-//                     color: "white",
-//                     cursor: "pointer",
-//                   }}
-//                   onClick={() =>
-//                     dispatch({ type: cart_Type.ADD_TO_CART, payload: el })
-//                   }
-//                 >
-//                   Add to Cart
-//                 </button>
-//               </div>
-//             ))}
-//         </div>
-//       </div>
-//     </React.Fragment>
-//   );
-// }
-
-// export default Dashboard;

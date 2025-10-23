@@ -1,161 +1,296 @@
+// controllers/productController.js
+
 import Product from "../Model/productModel.js";
 import ApiFeature from "../Utils/ApiFeature.js";
 
 export const getAllProduct = async (req, res) => {
   try {
-    let Feature = new ApiFeature(Product.find(), req.query)
-      .Filter()
+    // Step 1: Build query with features
+    const features = new ApiFeature(Product.find(), req.query)
+      .search()
+      .filter()
       .sort()
       .paginate();
 
-    // Get total count for pagination using the same filter
-    const totalProducts = await Product.countDocuments();
-    const Products = await Feature.Find_method.lean();
-    const page = Feature.page || 1;
-    const limit = Feature.limit || 10;
-    const totalPages = Math.ceil(totalProducts / limit);
+    // Step 2: Execute query
+    const products = await features.exec();
 
-    // If no books found, respond with failure
-    if (!Products || Products.length === 0) {
-      return res.status(404).json({
-        status: "fail",
-        message: "No Products found",
-      });
-    }
+    // Step 3: Count total products with proper filter respect
+    // Build the same filter/search query for counting
+    const countFeatures = new ApiFeature(Product.find(), req.query)
+      .search()
+      .filter();
 
-    // Successful retrieval
-    res.status(200).json({
+    const totalProducts = await Product.countDocuments(
+      countFeatures.findQuery.getFilter()
+    );
+    const totalPages = Math.ceil(totalProducts / features.limit);
+
+    // Step 4: Return success even if empty (frontend handles display)
+    return res.status(200).json({
       status: "success",
-      result: Products.length,
-      message: "This is a list of all Products",
-      data: Products ,
+      result: products.length,
+      message:
+        products.length > 0 ? "List of all products" : "No products found",
+      data: products,
       pagination: {
-        currentPage: page,
-        totalPages: totalPages,
-        totalProducts: totalProducts,
-        hasNext: page < totalPages,
-        hasPrev: page > 1,
+        currentPage: features.page,
+        totalPages,
+        totalProducts,
+        hasNext: features.page < totalPages,
+        hasPrev: features.page > 1,
       },
     });
   } catch (err) {
-    console.log(err);
-    res.status(500).send("Server error");
-    return;
+    console.error("getAllProduct error:", err);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error",
+      error: err.message,
+    });
   }
 };
 
 export const getProductById = async (req, res) => {
   try {
     const id = req.params.id;
-    const product = await Product.findById(id);
+
+    // Validate ObjectId format
+    if (!id.match(/^[0-9a-fA-F]{24}$/)) {
+      return res.status(400).json({
+        status: "fail",
+        message: "Invalid product ID format",
+      });
+    }
+
+    const product = await Product.findById(id).lean();
+
     if (!product) {
       return res.status(404).json({
         status: "fail",
-        message: "product not found",
+        message: "Product not found",
       });
     }
+
     return res.status(200).json({
       status: "success",
-      message: "product found",
+      message: "Product found",
       data: product,
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ success: false, message: "Server Error" });
+    console.error("getProductById error:", error);
+    return res.status(500).json({
+      status: "error",
+      message: "Server Error",
+      error: error.message,
+    });
   }
 };
 
 export const createProduct = async (req, res) => {
   try {
     const { name, description, price, category, brand, stock, image } =
-      req.body;
+      req.body || {};
 
-    // Check if all required fields are provided
+    // Basic validation
     if (
       !name ||
       !description ||
-      !price ||
+      price === undefined ||
       !category ||
       !brand ||
-      !stock ||
+      stock === undefined ||
       !image
     ) {
       return res.status(400).json({
-        status: "Fail",
+        status: "fail",
         message:
-          "Please provide all required fields: name, description, price, category, brand",
+          "Please provide all required fields: name, description, price, category, brand, stock, image",
       });
     }
 
-    // Check for existing Product
-    const ExistProduct = await Product.findOne({ name });
-    console.log(
-      "🔍 Existing Product check:",
-      ExistProduct ? "Product exists" : "No Product found"
-    );
+    // Validate numeric fields
+    const priceNum = parseFloat(price);
+    const stockNum = parseInt(stock, 10);
 
-    if (ExistProduct) {
+    if (Number.isNaN(priceNum) || priceNum < 0) {
       return res.status(400).json({
-        status: "Fail",
-        message: "Product already exists",
+        status: "fail",
+        message: "Price must be a valid positive number",
       });
     }
-    const NewProduct = await Product.create({
-      name,
-      description,
-      price,
-      category,
-      brand,
-      stock,
-      image,
+
+    if (Number.isNaN(stockNum) || stockNum < 0) {
+      return res.status(400).json({
+        status: "fail",
+        message: "Stock must be a valid positive number",
+      });
+    }
+
+    // Prevent duplicate product by name (case-insensitive)
+    const existingProduct = await Product.findOne({
+      name: { $regex: `^${name.trim()}$`, $options: "i" },
     });
 
-    res.status(201).json({
-      status: "Success",
-      data: {
-        Product: NewProduct,
-      },
-      message: "Product created successfully"
+    if (existingProduct) {
+      return res.status(400).json({
+        status: "fail",
+        message: "Product with this name already exists",
+      });
+    }
+
+    const newProduct = await Product.create({
+      name: name.trim(),
+      description: description.trim(),
+      price: priceNum,
+      category: category.trim(),
+      brand: brand.trim(),
+      stock: stockNum,
+      image: image.trim(),
+    });
+
+    return res.status(201).json({
+      status: "success",
+      message: "Product created successfully",
+      data: newProduct,
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ success: false, message: "Server Error" });
+    console.error("createProduct error:", error);
+    return res.status(500).json({
+      status: "error",
+      message: "Server Error",
+      error: error.message,
+    });
   }
 };
 
 export const updateProduct = async (req, res) => {
   try {
     const id = req.params.id;
-    const new_Update = await Product.findByIdAndUpdate(id, req.body, {
-      new: true,
-    });
-    if (!new_Update) {
-      return res.status(404).json({
+
+    // Validate ObjectId format
+    if (!id.match(/^[0-9a-fA-F]{24}$/)) {
+      return res.status(400).json({
         status: "fail",
-        message: "Data Not Modified",
+        message: "Invalid product ID format",
       });
     }
+
+    // Whitelist allowed fields
+    const allowedFields = [
+      "name",
+      "description",
+      "price",
+      "category",
+      "brand",
+      "stock",
+      "image",
+    ];
+    const updateData = {};
+
+    Object.keys(req.body || {}).forEach((key) => {
+      if (allowedFields.includes(key)) {
+        updateData[key] = req.body[key];
+      }
+    });
+
+    // Validate and convert numeric fields
+    if (updateData.price !== undefined) {
+      const priceNum = parseFloat(updateData.price);
+      if (Number.isNaN(priceNum) || priceNum < 0) {
+        return res.status(400).json({
+          status: "fail",
+          message: "Price must be a valid positive number",
+        });
+      }
+      updateData.price = priceNum;
+    }
+
+    if (updateData.stock !== undefined) {
+      const stockNum = parseInt(updateData.stock, 10);
+      if (Number.isNaN(stockNum) || stockNum < 0) {
+        return res.status(400).json({
+          status: "fail",
+          message: "Stock must be a valid positive number",
+        });
+      }
+      updateData.stock = stockNum;
+    }
+
+    // Trim string fields
+    ["name", "description", "category", "brand", "image"].forEach((field) => {
+      if (updateData[field]) {
+        updateData[field] = updateData[field].trim();
+      }
+    });
+
+    // Check if there's anything to update
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json({
+        status: "fail",
+        message: "No valid fields to update",
+      });
+    }
+
+    const updated = await Product.findByIdAndUpdate(id, updateData, {
+      new: true,
+      runValidators: true,
+    });
+
+    if (!updated) {
+      return res.status(404).json({
+        status: "fail",
+        message: "Product not found",
+      });
+    }
+
     return res.status(200).json({
       status: "success",
-      Product: new_Update,
-      message: "Data Updated",
+      message: "Product updated successfully",
+      data: updated,
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ success: false, message: "Server Error" });
+    console.error("updateProduct error:", error);
+    return res.status(500).json({
+      status: "error",
+      message: "Server Error",
+      error: error.message,
+    });
   }
 };
 
 export const deleteProduct = async (req, res) => {
   try {
     const id = req.params.id;
-    const product = await Product.findByIdAndRemove(id, req.body);
-    res.status(202).json({
-      status: "Success",
-      data: null,
+
+    // Validate ObjectId format
+    if (!id.match(/^[0-9a-fA-F]{24}$/)) {
+      return res.status(400).json({
+        status: "fail",
+        message: "Invalid product ID format",
+      });
+    }
+
+    const deleted = await Product.findByIdAndDelete(id);
+
+    if (!deleted) {
+      return res.status(404).json({
+        status: "fail",
+        message: "Product not found",
+      });
+    }
+
+    return res.status(200).json({
+      status: "success",
+      message: "Product deleted successfully",
+      data: deleted,
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ success: false, message: "Server Error" });
+    console.error("deleteProduct error:", error);
+    return res.status(500).json({
+      status: "error",
+      message: "Server Error",
+      error: error.message,
+    });
   }
 };
